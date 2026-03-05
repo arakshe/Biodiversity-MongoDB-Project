@@ -1,0 +1,750 @@
+0. What do example documents look like?
+
+Mongo Query:
+use biodiversity
+db.observations.find(
+  {},
+  { species: 1, scientificName: 1, stateProvince: 1, year: 1, eventDate: 1 }
+).limit(2)
+
+{
+    _id: ObjectId('699e67222cc28acfa861a4cc'),
+    scientificName: 'Physconia elegantula Essl.',
+    species: 'Poeltonia elegantula',
+    stateProvince: 'Arizona',
+    year: 2026,
+    eventDate: '2026-01-03'
+  },
+  {
+    _id: ObjectId('699e67222cc28acfa861a4cd'),
+    scientificName: 'Chiomara georgina (Reakirt, 1868)',
+    species: 'Chiomara asychis',
+    stateProvince: 'Texas',
+    year: 2026,
+    eventDate: '2026-01-02'
+  }
+
+
+1. What are the top 5 states with the most observations? 
+
+Query: 
+Mongo Query:
+db.observations.aggregate([
+  { $match: { stateProvince: { $exists: true, $ne: null } } },
+  { $group: { _id: "$stateProvince", count: { $sum: 1 } } },
+  { $sort: { count: -1 } },
+  { $limit: 5 }
+])
+
+Output:
+{ _id: 'California', count: 350 },
+  { _id: 'Texas', count: 224 },
+  { _id: 'Florida', count: 148 },
+  { _id: 'Arizona', count: 55 },
+  { _id: 'Washington', count: 48 }
+
+2. What are the top 10 most frequently observed species? 
+
+Query: 
+db.observations.aggregate([
+  { $match: { species: { $exists: true, $ne: null } } },
+  { $group: { _id: "$species", count: { $sum: 1 } } },
+  { $sort: { count: -1 } },
+  { $limit: 10 }
+])
+
+Ouput:
+
+{ _id: 'Junco hyemalis', count: 16 },
+  { _id: 'Ardea alba', count: 14 },
+  { _id: 'Anas platyrhynchos', count: 11 },
+  { _id: 'Setophaga coronata', count: 10 },
+  { _id: 'Pisaster ochraceus', count: 9 },
+  { _id: 'Cardinalis cardinalis', count: 9 },
+  { _id: 'Dryobates pubescens', count: 9 },
+  { _id: 'Ardea herodias', count: 9 },
+  { _id: 'Cathartes aura', count: 9 },
+  { _id: 'Buteo lineatus', count: 8 }
+
+3. Which taxonomic class is most geographically widespread?
+(How many distinct states does each class appear in?)
+
+Query:
+db.observations.aggregate([
+  { $match: { class: { $exists: true, $ne: null },
+              stateProvince: { $exists: true, $ne: null } } },
+  { $group: {
+      _id: "$class",
+      uniqueStates: { $addToSet: "$stateProvince" }
+  }},
+  { $project: {
+      numStates: { $size: "$uniqueStates" }
+  }},
+  { $sort: { numStates: -1 } },
+  { $limit: 10 }
+])
+
+Output: 
+{ _id: 'Aves', numStates: 43 },
+  { _id: 'Magnoliopsida', numStates: 26 },
+  { _id: 'Liliopsida', numStates: 15 },
+  { _id: 'Mammalia', numStates: 14 },
+  { _id: 'Insecta', numStates: 13 },
+  { _id: 'Pinopsida', numStates: 11 },
+  { _id: 'Amphibia', numStates: 10 },
+  { _id: 'Agaricomycetes', numStates: 9 },
+  { _id: 'Polypodiopsida', numStates: 8 },
+  { _id: 'Gastropoda', numStates: 8 }
+
+
+4. Which states show the highest biodiversity (most unique species)?
+Query: 
+db.observations.aggregate([
+  { $match: { stateProvince: { $ne: null },
+              species: { $ne: null } } },
+  { $group: {
+      _id: "$stateProvince",
+      uniqueSpecies: { $addToSet: "$species" }
+  }},
+  { $project: {
+      biodiversityCount: { $size: "$uniqueSpecies" }
+  }},
+  { $sort: { biodiversityCount: -1 } },
+  { $limit: 10 }
+])
+
+Output:
+{ _id: 'California', biodiversityCount: 248 },
+  { _id: 'Texas', biodiversityCount: 174 },
+  { _id: 'Florida', biodiversityCount: 115 },
+  { _id: 'Arizona', biodiversityCount: 51 },
+  { _id: 'Washington', biodiversityCount: 38 },
+  { _id: 'Oregon', biodiversityCount: 27 },
+  { _id: 'New York', biodiversityCount: 24 },
+  { _id: 'Massachusetts', biodiversityCount: 24 },
+  { _id: 'Maryland', biodiversityCount: 20 },
+  { _id: 'Pennsylvania', biodiversityCount: 19 }
+
+5. Which species groups appear most environmentally resilient based on their geographic distribution across diverse latitude and longitude ranges?
+
+Query: 
+db.observations.aggregate([
+  {
+    $match: {
+      class: { $ne: null },
+      decimalLatitude: { $ne: null },
+      decimalLongitude: { $ne: null }
+    }
+  },
+  {
+    $group: {
+      _id: "$class",
+      minLat: { $min: "$decimalLatitude" },
+      maxLat: { $max: "$decimalLatitude" },
+      minLon: { $min: "$decimalLongitude" },
+      maxLon: { $max: "$decimalLongitude" }
+    }
+  },
+  {
+    $project: {
+      latitudeRange: { $subtract: ["$maxLat", "$minLat"] },
+      longitudeRange: { $subtract: ["$maxLon", "$minLon"] }
+    }
+  },
+  {
+    $addFields: {
+      environmentalSpread: {
+        $add: ["$latitudeRange", "$longitudeRange"]
+      }
+    }
+  },
+  { $sort: { environmentalSpread: -1 } },
+  { $limit: 10 }
+])
+Output: This shows for example Aves, observed across massive geographic variation, so they tolerate to many climates
+{
+    _id: 'Aves',
+    latitudeRange: 45.367953,
+    longitudeRange: 87.17531900000002,
+    environmentalSpread: 132.543272
+  },
+  {
+    _id: 'Magnoliopsida',
+    latitudeRange: 28.652905,
+    longitudeRange: 88.515899,
+    environmentalSpread: 117.16880400000001
+  },
+  {
+    _id: 'Gastropoda',
+    latitudeRange: 27.139386,
+    longitudeRange: 84.51458899999999,
+    environmentalSpread: 111.65397499999999
+  },
+  {
+    _id: 'Insecta',
+    latitudeRange: 18.723173,
+    longitudeRange: 86.34655699999999,
+    environmentalSpread: 105.06972999999999
+  },
+  {
+    _id: 'Agaricomycetes',
+    latitudeRange: 28.134228000000004,
+    longitudeRange: 76.03496100000001,
+    environmentalSpread: 104.16918900000002
+  },
+  {
+    _id: 'Amphibia',
+    latitudeRange: 21.410704000000003,
+    longitudeRange: 76.231905,
+    environmentalSpread: 97.642609
+  },
+  {
+    _id: 'Squamata',
+    latitudeRange: 12.581578999999998,
+    longitudeRange: 76.38598800000001,
+    environmentalSpread: 88.967567
+  },
+  {
+    _id: 'Testudines',
+    latitudeRange: 8.211711000000001,
+    longitudeRange: 79.33845,
+    environmentalSpread: 87.550161
+  },
+  {
+    _id: 'Liliopsida',
+    latitudeRange: 20.954706000000005,
+    longitudeRange: 51.77530899999999,
+    environmentalSpread: 72.730015
+  },
+  {
+    _id: 'Mammalia',
+    latitudeRange: 20.911175999999998,
+    longitudeRange: 51.506128000000004,
+    environmentalSpread: 72.417304
+  }
+
+6. Which mammals appear to thrive in environmentally dry regions based on geographic latitude and longitude distribution?
+
+db.observations.aggregate([
+  {
+    $match: {
+      class: "Mammalia",
+      genus: { $ne: null },
+      decimalLatitude: { $ne: null }
+    }
+  },
+  {
+    $group: {
+      _id: "$genus",
+      totalObs: { $sum: 1 },
+      dryObs: {
+        $sum: {
+          $cond: [
+            { $and: [
+              { $gte: ["$decimalLatitude", 25] },
+              { $lte: ["$decimalLatitude", 37] }
+            ]},
+            1,
+            0
+          ]
+        }
+      }
+    }
+  },
+  {
+    $project: {
+      dryEnvironmentRatio: {
+        $divide: ["$dryObs", "$totalObs"]
+      }
+    }
+  },
+  { $sort: { dryEnvironmentRatio: -1 } },
+  { $limit: 10 }
+])
+
+Output: 
+{ _id: 'Peromyscus', dryEnvironmentRatio: 1 },
+  { _id: 'Trichechus', dryEnvironmentRatio: 1 },
+  { _id: 'Grampus', dryEnvironmentRatio: 1 },
+  { _id: 'Urocyon', dryEnvironmentRatio: 1 },
+  { _id: 'Tursiops', dryEnvironmentRatio: 1 },
+  { _id: 'Enhydra', dryEnvironmentRatio: 1 },
+  { _id: 'Sylvilagus', dryEnvironmentRatio: 1 },
+  { _id: 'Sciurus', dryEnvironmentRatio: 0.3 },
+  { _id: 'Odocoileus', dryEnvironmentRatio: 0.25 },
+  { _id: 'Scapanus', dryEnvironmentRatio: 0 }
+
+7. Which plant species are most common in arid-coordinate regions, and which appear most specialized for these regions?
+
+Query: db.observations.aggregate([
+  {
+    $match: {
+      kingdom: "Plantae",
+      species: { $ne: null },
+      decimalLatitude: { $ne: null },
+      decimalLongitude: { $ne: null }
+    }
+  },
+  {
+    $addFields: {
+      inDryRegion: {
+        $and: [
+          { $gte: ["$decimalLatitude", 28] },
+          { $lte: ["$decimalLatitude", 40] },
+          { $gte: ["$decimalLongitude", -124] },
+          { $lte: ["$decimalLongitude", -103] }
+        ]
+      }
+    }
+  },
+  {
+    $group: {
+      _id: "$species",
+      totalObs: { $sum: 1 },
+      dryObs: { $sum: { $cond: ["$inDryRegion", 1, 0] } }
+    }
+  },
+  {
+    $match: { dryObs: { $gte: 2 } }  
+  },
+  {
+    $project: {
+      totalObs: 1,
+      dryObs: 1,
+      dryEnvironmentRatio: { $divide: ["$dryObs", "$totalObs"] }
+    }
+  },
+  { $sort: { dryEnvironmentRatio: -1, dryObs: -1 } },
+  { $limit: 15 }
+])
+Result: 
+{
+    _id: 'Erodium cicutarium',
+    totalObs: 5,
+    dryObs: 5,
+    dryEnvironmentRatio: 1
+  },
+  {
+    _id: 'Phacelia crenulata',
+    totalObs: 3,
+    dryObs: 3,
+    dryEnvironmentRatio: 1
+  },
+  {
+    _id: 'Carnegiea gigantea',
+    totalObs: 2,
+    dryObs: 2,
+    dryEnvironmentRatio: 1
+  },
+  {
+    _id: 'Sequoia sempervirens',
+    totalObs: 2,
+    dryObs: 2,
+    dryEnvironmentRatio: 1
+  },
+  {
+    _id: 'Opuntia basilaris',
+    totalObs: 2,
+    dryObs: 2,
+    dryEnvironmentRatio: 1
+  },
+  {
+    _id: 'Ferocactus cylindraceus',
+    totalObs: 2,
+    dryObs: 2,
+    dryEnvironmentRatio: 1
+  },
+  {
+    _id: 'Olneya tesota',
+    totalObs: 2,
+    dryObs: 2,
+    dryEnvironmentRatio: 1
+  },
+  {
+    _id: 'Polypodium californicum',
+    totalObs: 2,
+    dryObs: 2,
+    dryEnvironmentRatio: 1
+  }
+
+8. Which regions may experience ecological pressure due to low biodiversity. Low -> stress zones
+
+Query: 
+db.observations.aggregate([
+  {
+    $match:{
+      species:{ $ne:null },
+      stateProvince:{ $ne:null }
+    }
+  },
+  {
+    $group:{
+      _id:"$stateProvince",
+      speciesSet:{ $addToSet:"$species"}
+    }
+  },
+  {
+    $project:{
+      biodiversityIndex:{ $size:"$speciesSet"}
+    }
+  },
+  { $sort:{ biodiversityIndex:1 }},
+  { $limit:10 }
+])
+
+Ouput: 
+{ _id: 'Delaware', biodiversityIndex: 1 },
+  { _id: 'Idaho', biodiversityIndex: 1 },
+  { _id: 'Wyoming', biodiversityIndex: 1 },
+  { _id: 'Alaska', biodiversityIndex: 1 },
+  { _id: 'Rhode Island', biodiversityIndex: 2 },
+  { _id: 'South Dakota', biodiversityIndex: 2 },
+  { _id: 'Oklahoma', biodiversityIndex: 2 },
+  { _id: 'Kentucky', biodiversityIndex: 2 },
+  { _id: 'New Hampshire', biodiversityIndex: 2 },
+  { _id: 'Montana', biodiversityIndex: 3 }
+
+
+9. Which plant species are geographically localized and associated with a small, unique set of insect species (potential specialized symbiosis), and what are the insect partners?
+
+db.observations.aggregate([
+  // 1) keep usable records
+  {
+    $match: {
+      decimalLatitude: { $ne: null },
+      decimalLongitude: { $ne: null },
+      kingdom: { $in: ["Plantae", "Animalia"] },
+      species: { $ne: null }
+    }
+  },
+
+  {
+    $project: {
+      species: 1,
+      kingdom: 1,
+      class: 1,
+      latBin: { $round: ["$decimalLatitude", 1] },
+      lonBin: { $round: ["$decimalLongitude", 1] }
+    }
+  },
+
+  {
+    $group: {
+      _id: { lat: "$latBin", lon: "$lonBin" },
+      plants: {
+        $addToSet: {
+          $cond: [
+            { $eq: ["$kingdom", "Plantae"] },
+            "$species",
+            "$$REMOVE"
+          ]
+        }
+      },
+      insects: {
+        $addToSet: {
+          $cond: [
+            { $eq: ["$class", "Insecta"] },
+            "$species",
+            "$$REMOVE"
+          ]
+        }
+      }
+    }
+  },
+
+  { $match: { plants: { $ne: [] }, insects: { $ne: [] } } },
+
+  { $unwind: "$plants" },
+
+  {
+    $group: {
+      _id: "$plants",
+      regionCount: { $sum: 1 },
+      insectPartnerLists: { $addToSet: "$insects" } // list-of-lists
+    }
+  },
+
+  {
+    $project: {
+      plant: "$_id",
+      regionCount: 1,
+      insectPartners: {
+        $reduce: {
+          input: "$insectPartnerLists",
+          initialValue: [],
+          in: { $setUnion: ["$$value", "$$this"] }
+        }
+      }
+    }
+  },
+
+  {
+    $addFields: {
+      insectPartnerCount: { $size: "$insectPartners" }
+    }
+  },
+
+  {
+    $match: {
+      regionCount: { $lte: 2 },          
+      insectPartnerCount: { $lte: 5 }    
+    }
+  },
+
+  { $sort: { insectPartnerCount: 1, regionCount: 1 } },
+
+  { $limit: 5 }
+])
+
+Output: 
+{
+    _id: 'Selaginella hansenii',
+    regionCount: 1,
+    plant: 'Selaginella hansenii',
+    insectPartners: [ 'Dictyoptera simplicipes' ],
+    insectPartnerCount: 1
+  },
+  {
+    _id: 'Malva parviflora',
+    regionCount: 1,
+    plant: 'Malva parviflora',
+    insectPartners: [ 'Murgantia histrionica' ],
+    insectPartnerCount: 1
+  },
+  {
+    _id: 'Stachys coccinea',
+    regionCount: 1,
+    plant: 'Stachys coccinea',
+    insectPartners: [ 'Hippodamia convergens' ],
+    insectPartnerCount: 1
+  },
+  {
+    _id: 'Erodium cicutarium',
+    regionCount: 1,
+    plant: 'Erodium cicutarium',
+    insectPartners: [ 'Hippodamia convergens' ],
+    insectPartnerCount: 1
+  },
+  {
+    _id: 'Solanum elaeagnifolium',
+    regionCount: 1,
+    plant: 'Solanum elaeagnifolium',
+    insectPartners: [ 'Hypena scabra' ],
+    insectPartnerCount: 1
+  },
+  {
+    _id: 'Pellaea wrightiana',
+    regionCount: 1,
+    plant: 'Pellaea wrightiana',
+    insectPartners: [ 'Sympetrum corruptum' ],
+    insectPartnerCount: 1
+  },
+  {
+    _id: 'Pinus elliottii',
+    regionCount: 1,
+    plant: 'Pinus elliottii',
+    insectPartners: [ 'Danaus gilippus' ],
+    insectPartnerCount: 1
+  },
+  {
+    _id: 'Tillandsia recurvata',
+    regionCount: 1,
+    plant: 'Tillandsia recurvata',
+    insectPartners: [ 'Aquarius remigis', 'Euptoieta claudia' ],
+    insectPartnerCount: 2
+  },
+  {
+    _id: 'Melochia pyramidata',
+    regionCount: 1,
+    plant: 'Melochia pyramidata',
+    insectPartners: [ 'Callicista columella', 'Strymon melinus' ],
+    insectPartnerCount: 2
+  },
+  {
+    _id: 'Lithospermum helleri',
+    regionCount: 1,
+    plant: 'Lithospermum helleri',
+    insectPartners: [ 'Mythimna unipuncta', 'Nathalis iole' ],
+    insectPartnerCount: 2
+  }
+
+
+10. Which plant or animal species are most frequently observed within major U.S. metropolitan areas, suggesting adaptation to human-dominated environments?
+db.observations.aggregate([
+
+  {
+    $match: {
+      species: { $ne: null },
+      decimalLatitude: { $ne: null },
+      decimalLongitude: { $ne: null }
+    }
+  },
+
+  // classify observations occurring near major cities
+  {
+    $addFields: {
+      urbanArea: {
+        $or: [
+
+          // New York
+          { $and:[
+            {$gte:["$decimalLatitude",40.4]},
+            {$lte:["$decimalLatitude",41]},
+            {$gte:["$decimalLongitude",-74.5]},
+            {$lte:["$decimalLongitude",-73]}
+          ]},
+
+          // Los Angeles
+          { $and:[
+            {$gte:["$decimalLatitude",33.5]},
+            {$lte:["$decimalLatitude",34.5]},
+            {$gte:["$decimalLongitude",-119]},
+            {$lte:["$decimalLongitude",-117.5]}
+          ]},
+
+          // Chicago
+          { $and:[
+            {$gte:["$decimalLatitude",41.5]},
+            {$lte:["$decimalLatitude",42.3]},
+            {$gte:["$decimalLongitude",-88]},
+            {$lte:["$decimalLongitude",-87]}
+          ]},
+
+          // Houston
+          { $and:[
+            {$gte:["$decimalLatitude",29.3]},
+            {$lte:["$decimalLatitude",30.3]},
+            {$gte:["$decimalLongitude",-96]},
+            {$lte:["$decimalLongitude",-94.5]}
+          ]},
+
+          // Phoenix
+          { $and:[
+            {$gte:["$decimalLatitude",33]},
+            {$lte:["$decimalLatitude",34]},
+            {$gte:["$decimalLongitude",-113]},
+            {$lte:["$decimalLongitude",-111]}
+          ]},
+
+          // Philadelphia
+          { $and:[
+            {$gte:["$decimalLatitude",39.7]},
+            {$lte:["$decimalLatitude",40.3]},
+            {$gte:["$decimalLongitude",-75.6]},
+            {$lte:["$decimalLongitude",-74.8]}
+          ]},
+
+          // San Antonio
+          { $and:[
+            {$gte:["$decimalLatitude",29]},
+            {$lte:["$decimalLatitude",30]},
+            {$gte:["$decimalLongitude",-99]},
+            {$lte:["$decimalLongitude",-98]}
+          ]},
+
+          // San Diego
+          { $and:[
+            {$gte:["$decimalLatitude",32.5]},
+            {$lte:["$decimalLatitude",33.3]},
+            {$gte:["$decimalLongitude",-117.6]},
+            {$lte:["$decimalLongitude",-116.8]}
+          ]},
+
+          // Dallas
+          { $and:[
+            {$gte:["$decimalLatitude",32.5]},
+            {$lte:["$decimalLatitude",33.3]},
+            {$gte:["$decimalLongitude",-97.5]},
+            {$lte:["$decimalLongitude",-96.5]}
+          ]},
+
+          // San Jose
+          { $and:[
+            {$gte:["$decimalLatitude",37]},
+            {$lte:["$decimalLatitude",37.6]},
+            {$gte:["$decimalLongitude",-122.2]},
+            {$lte:["$decimalLongitude",-121.5]}
+          ]}
+        ]
+      }
+    }
+  },
+
+  {
+    $group: {
+      _id: "$species",
+      totalObs: { $sum: 1 },
+      urbanObs: {
+        $sum: { $cond:["$urbanArea",1,0] }
+      }
+    }
+  },
+
+  {
+    $project: {
+      totalObs: 1,
+      urbanObs: 1,
+      urbanAdaptationRatio:{
+        $divide:["$urbanObs","$totalObs"]
+      }
+    }
+  },
+
+  { $match:{ urbanObs:{ $gte:3 } } },
+
+  { $sort:{ urbanAdaptationRatio:-1, urbanObs:-1 } },
+
+  { $limit:10 }
+])
+
+Output: 
+  {
+    _id: 'Batrachoseps attenuatus',
+    totalObs: 6,
+    urbanObs: 4,
+    urbanAdaptationRatio: 0.6666666666666666
+  },
+  {
+    _id: 'Anas platyrhynchos',
+    totalObs: 11,
+    urbanObs: 6,
+    urbanAdaptationRatio: 0.5454545454545454
+  },
+  {
+    _id: 'Fulica americana',
+    totalObs: 6,
+    urbanObs: 3,
+    urbanAdaptationRatio: 0.5
+  },
+  {
+    _id: 'Cardinalis cardinalis',
+    totalObs: 9,
+    urbanObs: 4,
+    urbanAdaptationRatio: 0.4444444444444444
+  },
+  {
+    _id: 'Cathartes aura',
+    totalObs: 9,
+    urbanObs: 4,
+    urbanAdaptationRatio: 0.4444444444444444
+  },
+  {
+    _id: 'Setophaga coronata',
+    totalObs: 10,
+    urbanObs: 4,
+    urbanAdaptationRatio: 0.4
+  },
+  {
+    _id: 'Pisaster ochraceus',
+    totalObs: 9,
+    urbanObs: 3,
+    urbanAdaptationRatio: 0.3333333333333333
+  },
+  {
+    _id: 'Junco hyemalis',
+    totalObs: 16,
+    urbanObs: 3,
+    urbanAdaptationRatio: 0.1875
+  }
+
+//ChatGPT used for help with troubleshooting
